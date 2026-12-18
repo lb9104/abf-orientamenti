@@ -1,0 +1,74 @@
+name: Pubblica la pagina
+
+# Prende la cartella docs/ dal repo privato lb9104/abf-decisioni (chiave di sola lettura
+# nel secret ABF_DEPLOY_KEY) e la pubblica su GitHub Pages.
+# Ogni due ore controlla se la pagina nel repo privato è cambiata; si può avviare anche a mano.
+
+on:
+  schedule:
+    - cron: "15 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      forza:
+        description: "Pubblica anche se nulla è cambiato"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  pubblica:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prendi la pagina dal repo privato (solo docs/)
+        uses: actions/checkout@v4
+        with:
+          repository: lb9104/abf-decisioni
+          ssh-key: ${{ secrets.ABF_DEPLOY_KEY }}
+          path: sorgente
+          sparse-checkout: docs
+          sparse-checkout-cone-mode: true
+
+      - name: Controlla se è cambiata
+        id: diff
+        run: |
+          sha=$(git -C sorgente log -1 --format=%H -- docs)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [ "$sha" = "$(cat sorgente.txt 2>/dev/null)" ] && [ "${{ inputs.forza }}" != "true" ]; then
+            echo "Nessuna novità ($sha)."; echo "cambiata=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Da pubblicare: $sha"; echo "cambiata=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.diff.outputs.cambiata == 'true'
+        uses: actions/configure-pages@v5
+
+      - if: steps.diff.outputs.cambiata == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: sorgente/docs
+
+      - if: steps.diff.outputs.cambiata == 'true'
+        id: deploy
+        uses: actions/deploy-pages@v4
+
+      - name: Registra la versione pubblicata
+        if: steps.diff.outputs.cambiata == 'true'
+        run: |
+          echo "${{ steps.diff.outputs.sha }}" > sorgente.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git add sorgente.txt
+          git diff --cached --quiet || { git commit -qm "Pagina pubblicata (docs di abf-decisioni ${{ steps.diff.outputs.sha }})"; git push; }
