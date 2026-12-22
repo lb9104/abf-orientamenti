@@ -18,6 +18,7 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  actions: read
 
 concurrency:
   group: pages
@@ -28,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy1.outputs.page_url || steps.deploy2.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -56,12 +57,21 @@ jobs:
         uses: actions/configure-pages@v5
 
       - if: steps.diff.outputs.cambiata == 'true'
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
           path: sorgente/docs
 
       - if: steps.diff.outputs.cambiata == 'true'
-        id: deploy
+        id: deploy1
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Attendi e riprova se la pubblicazione non è riuscita
+        if: steps.diff.outputs.cambiata == 'true' && steps.deploy1.outcome == 'failure'
+        run: sleep 60
+
+      - if: steps.diff.outputs.cambiata == 'true' && steps.deploy1.outcome == 'failure'
+        id: deploy2
         uses: actions/deploy-pages@v4
 
       - name: Registra la versione pubblicata
