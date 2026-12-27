@@ -33,13 +33,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Prendi la pagina dal repo privato (solo docs/)
+      - name: Prendi la pagina dal repo privato (docs/ e i testi per l'indice di ricerca)
         uses: actions/checkout@v4
         with:
           repository: lb9104/abf-decisioni
           ssh-key: ${{ secrets.ABF_DEPLOY_KEY }}
           path: sorgente
-          sparse-checkout: docs
+          sparse-checkout: |
+            docs
+            dati/testi
           sparse-checkout-cone-mode: true
 
       - name: Controlla se è cambiata
@@ -52,6 +54,12 @@ jobs:
           else
             echo "Da pubblicare: $sha"; echo "cambiata=true" >> "$GITHUB_OUTPUT"
           fi
+
+      # L'indice pesa oltre 100 MB: si crea qui invece di tenerlo nel repo privato.
+      - name: Crea l'indice della ricerca nel testo
+        if: steps.diff.outputs.cambiata == 'true'
+        run: |
+          if [ -f sorgente/indice_ricerca.js ]; then node --max-old-space-size=8000 sorgente/indice_ricerca.js; fi
 
       - if: steps.diff.outputs.cambiata == 'true'
         uses: actions/configure-pages@v5
